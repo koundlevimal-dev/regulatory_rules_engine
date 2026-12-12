@@ -1,6 +1,6 @@
 use crate::models::{
-    OutputRecord, RuleConfig, RuleSummary, SearchQuery, TransactionRequest, TransactionResponse,
-    TranslateRequest, TranslateResponse,
+    OutputRecord, RuleConfig, RuleSummary, SearchQuery, StageStatus, TransactionRequest,
+    TransactionResponse, TranslateRequest, TranslateResponse,
 };
 use crate::output_sink::{read_latest_history, search_elk_history, search_file_history};
 use crate::pipeline::{
@@ -11,7 +11,7 @@ use crate::state::{AppState, CachedRule};
 use actix_web::{delete, get, post, web, HttpResponse, Responder};
 use serde_json::{json, Value};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 #[post("/api/v1/transactions/process")]
 pub async fn process_transaction(
@@ -29,6 +29,7 @@ pub async fn process_transaction(
         }
     };
 
+    let map_started = Instant::now();
     let normalized_map = match normalize_xml_to_json(
         &key,
         rule_version,
@@ -36,17 +37,109 @@ pub async fn process_transaction(
         &config.xpath_mappings,
     ) {
         Ok(map) => map,
-        Err(e) => return HttpResponse::BadRequest().json(json!({ "error": e })),
+        Err(e) => {
+            let map_ms = map_started.elapsed().as_millis() as u64;
+            let failed_resp = TransactionResponse {
+                status: "MAPPING_FAILED".to_string(),
+                regulation: config.regulation,
+                product_type: config.product_type,
+                normalized_json: Value::Null,
+                enriched_json: Value::Null,
+                stage_trace: vec![
+                    StageStatus {
+                        name: "Mapping".to_string(),
+                        status: "FAILED".to_string(),
+                        duration_ms: map_ms,
+                        detail: e.clone(),
+                    },
+                    StageStatus {
+                        name: "Enrichment".to_string(),
+                        status: "SKIPPED".to_string(),
+                        duration_ms: 0,
+                        detail: "Skipped due to mapping failure".to_string(),
+                    },
+                    StageStatus {
+                        name: "Validations".to_string(),
+                        status: "SKIPPED".to_string(),
+                        duration_ms: 0,
+                        detail: "Skipped due to mapping failure".to_string(),
+                    },
+                ],
+                validation_results: vec![],
+            };
+            let rec = OutputRecord {
+                timestamp_epoch_ms: SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis(),
+                response: failed_resp,
+            };
+            let _ = state.output_tx.try_send(rec);
+            return HttpResponse::BadRequest().json(json!({ "error": e }));
+        }
     };
+    let map_ms = map_started.elapsed().as_millis() as u64;
+    let map_status = if map_ms > state.slow_stage_ms { "SLOW" } else { "SUCCESS" };
 
     let normalized_json = Value::Object(normalized_map.clone());
+
+    let enrich_started = Instant::now();
     let enriched_map = enrich_json(normalized_map, &config);
+    let enrich_ms = enrich_started.elapsed().as_millis() as u64;
+    let enrich_status = if enrich_ms > state.slow_stage_ms { "SLOW" } else { "SUCCESS" };
     let enriched_json = Value::Object(enriched_map);
 
+    let val_started = Instant::now();
     let validation_results =
         run_validations(&state.http_client, &enriched_json, &config.validators).await;
+    let val_ms = val_started.elapsed().as_millis() as u64;
 
     let all_passed = validation_results.iter().all(|r| r.passed);
+    let any_val_slow = validation_results
+        .iter()
+        .any(|r| !r.skipped && r.duration_ms > state.slow_validator_ms);
+    let val_status = if !all_passed {
+        "FAILED"
+    } else if any_val_slow {
+        "SLOW"
+    } else {
+        "SUCCESS"
+    };
+
+    let passed_count = validation_results.iter().filter(|r| r.passed).count();
+    let total_val = validation_results.len();
+    let val_detail = if let Some(first_fail) = validation_results.iter().find(|r| !r.passed && !r.skipped) {
+        format!(
+            "{}/{} passed — {} failed: {}",
+            passed_count,
+            total_val,
+            first_fail.validator,
+            first_fail.error.as_deref().unwrap_or("Validation rejected")
+        )
+    } else {
+        format!("{}/{} passed", passed_count, total_val)
+    };
+
+    let stage_trace = vec![
+        StageStatus {
+            name: "Mapping".to_string(),
+            status: map_status.to_string(),
+            duration_ms: map_ms,
+            detail: format!("{} field(s) mapped", config.xpath_mappings.len()),
+        },
+        StageStatus {
+            name: "Enrichment".to_string(),
+            status: enrich_status.to_string(),
+            duration_ms: enrich_ms,
+            detail: format!("{} rule(s) evaluated", config.enrichments.len()),
+        },
+        StageStatus {
+            name: "Validations".to_string(),
+            status: val_status.to_string(),
+            duration_ms: val_ms,
+            detail: val_detail,
+        },
+    ];
 
     let response = TransactionResponse {
         status: if all_passed { "APPROVED" } else { "REJECTED" }.to_string(),
@@ -54,6 +147,7 @@ pub async fn process_transaction(
         product_type: config.product_type,
         normalized_json,
         enriched_json,
+        stage_trace,
         validation_results,
     };
 

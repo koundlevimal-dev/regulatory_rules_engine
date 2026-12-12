@@ -200,6 +200,7 @@ pub async fn run_output_worker(
     let flush_interval = Duration::from_millis(elk_cfg.flush_ms.max(50));
     let elk_sem = Arc::new(Semaphore::new(elk_cfg.workers));
     let mut buffer: Vec<OutputRecord> = Vec::with_capacity(batch_limit);
+
     loop {
         let mut timed_out = false;
         match tokio::time::timeout(flush_interval, rx.recv()).await {

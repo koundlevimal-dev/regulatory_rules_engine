@@ -217,14 +217,34 @@ pub async fn run_validations(
     }
 
     let mut all_results = Vec::with_capacity(validators.len());
+    let mut halted_reason: Option<String> = None;
 
     for (stage_order, stage_validators) in stages {
+        if let Some(ref reason) = halted_reason {
+            for v in stage_validators {
+                all_results.push(ValidationResult {
+                    validator: v.name.clone(),
+                    execution_order: stage_order,
+                    passed: false,
+                    skipped: true,
+                    duration_ms: 0,
+                    http_status: None,
+                    error: Some(reason.clone()),
+                    request_format: v.payload_format.clone(),
+                    request_payload: String::new(),
+                    details: json!({ "skipped": true, "reason": reason }),
+                });
+            }
+            continue;
+        }
+
         let futures = stage_validators.into_iter().map(|v| {
             let client = client.clone();
             let validator = v.clone();
             let mapped_json = build_validator_json(enriched_json, &validator.field_mappings);
 
             async move {
+                let started = std::time::Instant::now();
                 let root_tag = validator
                     .xml_root_element
                     .as_deref()
@@ -245,6 +265,10 @@ pub async fn run_validations(
                         validator: validator.name,
                         execution_order: stage_order,
                         passed: true,
+                        skipped: false,
+                        duration_ms: started.elapsed().as_millis() as u64,
+                        http_status: Some(200),
+                        error: None,
                         request_format: validator.payload_format,
                         request_payload,
                         details: json!({
@@ -263,34 +287,70 @@ pub async fn run_validations(
                     .send()
                     .await;
 
+                let duration_ms = started.elapsed().as_millis() as u64;
                 match req {
                     Ok(resp) => {
-                        let status_ok = resp.status().is_success();
+                        let status = resp.status();
+                        let status_code = status.as_u16();
+                        let status_ok = status.is_success();
                         let raw_text = resp.text().await.unwrap_or_default();
+                        let error_msg = if status_ok {
+                            None
+                        } else {
+                            let snippet: String = raw_text.chars().take(400).collect();
+                            Some(if snippet.trim().is_empty() {
+                                format!("HTTP {} {}", status_code, status.canonical_reason().unwrap_or("Error"))
+                            } else {
+                                format!("HTTP {}: {}", status_code, snippet)
+                            })
+                        };
                         let details = serde_json::from_str::<Value>(&raw_text)
                             .unwrap_or_else(|_| Value::String(raw_text));
                         ValidationResult {
                             validator: validator.name,
                             execution_order: stage_order,
                             passed: status_ok,
+                            skipped: false,
+                            duration_ms,
+                            http_status: Some(status_code),
+                            error: error_msg,
                             request_format: validator.payload_format,
                             request_payload,
                             details,
                         }
                     }
-                    Err(err) => ValidationResult {
-                        validator: validator.name,
-                        execution_order: stage_order,
-                        passed: false,
-                        request_format: validator.payload_format,
-                        request_payload,
-                        details: json!({ "error": err.to_string() }),
-                    },
+                    Err(err) => {
+                        let err_str = if err.is_timeout() {
+                            format!("Timeout after {} ms: {}", validator.timeout_ms, err)
+                        } else if err.is_connect() {
+                            format!("Connection failed to {}: {}", validator.url, err)
+                        } else {
+                            format!("Request error: {}", err)
+                        };
+                        ValidationResult {
+                            validator: validator.name,
+                            execution_order: stage_order,
+                            passed: false,
+                            skipped: false,
+                            duration_ms,
+                            http_status: None,
+                            error: Some(err_str.clone()),
+                            request_format: validator.payload_format,
+                            request_payload,
+                            details: json!({ "error": err_str }),
+                        }
+                    }
                 }
             }
         });
 
         let stage_results = join_all(futures).await;
+        if let Some(failed) = stage_results.iter().find(|r| !r.passed) {
+            halted_reason = Some(format!(
+                "Halted because '{}' in Order {} failed",
+                failed.validator, stage_order
+            ));
+        }
         all_results.extend(stage_results);
     }
 

@@ -4,19 +4,60 @@
   <meta charset="UTF-8" />
   <title>Search Old Transactions</title>
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 1150px; margin: 24px auto; padding: 0 16px; color: #1f2937; }
+    body { font-family: system-ui, sans-serif; max-width: 1180px; margin: 24px auto; padding: 0 16px; color: #1f2937; }
     header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
     nav a { margin-left: 14px; text-decoration: none; color: #2563eb; font-weight: 600; }
     .card { border: 1px solid #d1d5db; border-radius: 8px; padding: 16px; margin-bottom: 16px; background: #fff; }
     .row { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; flex-wrap: wrap; }
     input, select { padding: 7px 9px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 14px; }
-    button { padding: 8px 14px; border: none; border-radius: 4px; cursor: pointer; background: #2563eb; color: #fff; font-weight: 600; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { border-bottom: 1px solid #e5e7eb; padding: 8px; text-align: left; vertical-align: top; }
+    button { padding: 7px 12px; border: none; border-radius: 4px; cursor: pointer; background: #2563eb; color: #fff; font-weight: 600; font-size: 13px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
+    th, td { border-bottom: 1px solid #e5e7eb; padding: 8px; text-align: left; vertical-align: top; overflow-wrap: break-word; }
     th { background: #f8fafc; }
+    .col-ts { width: 26%; }
+    .col-reg { width: 18%; }
+    .col-prod { width: 18%; }
+    .col-status { width: 18%; }
+    .col-act { width: 20%; }
     .badge-ok { color: #166534; font-weight: 700; }
     .badge-fail { color: #991b1b; font-weight: 700; }
-    pre { background: #f8fafc; padding: 8px; border-radius: 4px; max-height: 220px; overflow: auto; font-size: 11px; margin: 0; }
+    .flow-panel { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px; margin-top: 6px; max-width: 100%; box-sizing: border-box; overflow: hidden; }
+    .flow-track { display: flex; align-items: center; gap: 10px; overflow-x: auto; padding: 6px 0; max-width: 100%; }
+    .flow-stage-col { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
+    .flow-node { width: 195px; flex-shrink: 0; padding: 10px 12px; border-radius: 8px; border: 2px solid; font-size: 12px; box-shadow: 0 1px 2px rgba(0,0,0,0.05); cursor: help; transition: transform 0.1s ease; }
+    .flow-node:hover { transform: translateY(-2px); box-shadow: 0 4px 10px rgba(0,0,0,0.12); }
+    .node-success { background: #dcfce7; border-color: #16a34a; color: #14532d; }
+    .node-slow { background: #fef9c3; border-color: #ca8a04; color: #713f12; }
+    .node-failed { background: #fee2e2; border-color: #dc2626; color: #7f1d1d; }
+    .node-skipped { background: #f1f5f9; border-color: #94a3b8; color: #475569; }
+    .flow-arrow { font-size: 18px; font-weight: 700; color: #64748b; flex-shrink: 0; }
+    .node-title { font-weight: 700; font-size: 13px; margin-bottom: 3px; word-break: break-word; }
+    .node-meta { font-size: 11px; opacity: 0.9; }
+    .node-error { margin-top: 5px; padding: 4px 6px; background: rgba(255,255,255,0.65); border-radius: 4px; font-family: monospace; font-size: 11px; word-break: break-word; }
+    .error-track { margin-top: 10px; background: #fef2f2; border: 1px solid #fca5a5; border-radius: 6px; padding: 10px 12px; color: #7f1d1d; }
+    .error-track h4 { margin: 0 0 6px 0; font-size: 13px; }
+    .error-item { margin-bottom: 6px; font-size: 12px; word-break: break-word; }
+    .error-item code { background: #fee2e2; padding: 2px 5px; border-radius: 3px; }
+    pre.raw-json { background: #0f172a; color: #e2e8f0; padding: 10px; border-radius: 6px; max-height: 240px; overflow: auto; font-size: 11px; margin-top: 10px; max-width: 100%; box-sizing: border-box; }
+    #stepTooltip {
+      position: fixed;
+      z-index: 9999;
+      display: none;
+      width: 440px;
+      max-width: 90vw;
+      max-height: 360px;
+      overflow: auto;
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 12px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.35);
+      font-size: 12px;
+      pointer-events: none;
+    }
+    #stepTooltip .tt-title { font-weight: 700; color: #93c5fd; margin-bottom: 6px; font-size: 13px; border-bottom: 1px solid #334155; padding-bottom: 4px; }
+    #stepTooltip pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: monospace; font-size: 11px; }
   </style>
 </head>
 <body>
@@ -32,13 +73,14 @@
 
   <div class="card">
     <div class="row">
-      <input id="q" placeholder="Search keyword (trade ID, UTI, LEI, field value...)" style="flex:1" />
+      <input id="q" placeholder="Search keyword (trade ID, UTI, LEI, error message...)" style="flex:1" />
       <input id="reg" placeholder="Regulation (e.g. EMIR)" style="width:150px" />
       <input id="prod" placeholder="Product (e.g. IRS)" style="width:150px" />
       <select id="status">
         <option value="ALL">All Statuses</option>
         <option value="APPROVED">APPROVED</option>
         <option value="REJECTED">REJECTED</option>
+        <option value="MAPPING_FAILED">MAPPING_FAILED</option>
       </select>
       <input id="limit" type="number" value="100" min="1" max="500" style="width:80px" />
       <button onclick="runSearch()">Search</button>
@@ -50,18 +92,219 @@
     <table>
       <thead>
         <tr>
-          <th>Timestamp (UTC)</th>
-          <th>Regulation</th>
-          <th>Product</th>
-          <th>Status</th>
-          <th>Payload &amp; Validation Details</th>
+          <th class="col-ts">Timestamp (UTC)</th>
+          <th class="col-reg">Regulation</th>
+          <th class="col-prod">Product</th>
+          <th class="col-status">Status</th>
+          <th class="col-act">Actions</th>
         </tr>
       </thead>
       <tbody id="resultsBody"></tbody>
     </table>
   </div>
 
+  <div id="stepTooltip">
+    <div class="tt-title" id="ttTitle"></div>
+    <pre id="ttBody"></pre>
+  </div>
+
   <script>
+    const SLOW_VALIDATOR_MS = 200;
+    const stepDetailsMap = new Map();
+
+    function esc(s) {
+      return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function statusClass(status) {
+      if (status === 'SUCCESS') return 'node-success';
+      if (status === 'SLOW') return 'node-slow';
+      if (status === 'FAILED') return 'node-failed';
+      return 'node-skipped';
+    }
+
+    function showStepTooltip(evt, key) {
+      const payload = stepDetailsMap.get(key);
+      if (!payload) return;
+      const tt = document.getElementById('stepTooltip');
+      document.getElementById('ttTitle').textContent = payload.title;
+      document.getElementById('ttBody').textContent = JSON.stringify(payload.data, null, 2);
+      tt.style.display = 'block';
+      positionTooltip(evt);
+    }
+
+    function positionTooltip(evt) {
+      const tt = document.getElementById('stepTooltip');
+      if (tt.style.display === 'none') return;
+      const pad = 14;
+      let left = evt.clientX + pad;
+      let top = evt.clientY + pad;
+      if (left + tt.offsetWidth > window.innerWidth - 10) {
+        left = Math.max(10, evt.clientX - tt.offsetWidth - pad);
+      }
+      if (top + tt.offsetHeight > window.innerHeight - 10) {
+        top = Math.max(10, evt.clientY - tt.offsetHeight - pad);
+      }
+      tt.style.left = left + 'px';
+      tt.style.top = top + 'px';
+    }
+
+    function hideStepTooltip() {
+      document.getElementById('stepTooltip').style.display = 'none';
+    }
+
+    function renderErrorTrack(rec) {
+      const failures = [];
+      (rec.stage_trace || []).forEach(s => {
+        if (s.status === 'FAILED') {
+          failures.push({
+            step: `Stage: ${s.name}`,
+            reason: s.detail || 'Stage failed'
+          });
+        }
+      });
+      (rec.validation_results || []).forEach(v => {
+        if (!v.passed) {
+          const reason = v.error
+            || (v.details && (v.details.error || v.details.reason))
+            || (v.skipped ? 'Skipped due to earlier failure' : 'Validation failed');
+          failures.push({
+            step: `Validator: ${v.validator} (Order ${v.execution_order || 1}${v.skipped ? ' - SKIPPED' : ''})`,
+            reason: v.http_status ? `HTTP ${v.http_status} — ${reason}` : reason
+          });
+        }
+      });
+
+      if (failures.length === 0) return '';
+      let html = '<div class="error-track"><h4>Failure &amp; Error Track</h4>';
+      failures.forEach(f => {
+        html += `<div class="error-item"><b>${esc(f.step)}:</b> <code>${esc(f.reason)}</code></div>`;
+      });
+      html += '</div>';
+      return html;
+    }
+
+    function renderFlowChart(rec, rowIdx) {
+      const stages = rec.stage_trace && rec.stage_trace.length > 0
+        ? rec.stage_trace
+        : [
+            { name: 'Mapping', status: 'SUCCESS', duration_ms: 0, detail: 'Legacy record' },
+            { name: 'Enrichment', status: 'SUCCESS', duration_ms: 0, detail: 'Legacy record' },
+          ];
+
+      const mapStage = stages.find(s => s.name === 'Mapping') || { name: 'Mapping', status: 'SUCCESS', duration_ms: 0, detail: '' };
+      const enrichStage = stages.find(s => s.name === 'Enrichment') || { name: 'Enrichment', status: 'SUCCESS', duration_ms: 0, detail: '' };
+
+      const mapKey = `r${rowIdx}_map`;
+      stepDetailsMap.set(mapKey, {
+        title: `Mapping (${mapStage.status} • ${mapStage.duration_ms} ms)`,
+        data: { stage: mapStage, normalized_json: rec.normalized_json }
+      });
+
+      const enrichKey = `r${rowIdx}_enrich`;
+      stepDetailsMap.set(enrichKey, {
+        title: `Enrichment (${enrichStage.status} • ${enrichStage.duration_ms} ms)`,
+        data: { stage: enrichStage, enriched_json: rec.enriched_json }
+      });
+
+      let html = '<div class="flow-track">';
+      html += `
+        <div class="flow-node ${statusClass(mapStage.status)}"
+             onmouseenter="showStepTooltip(event, '${mapKey}')"
+             onmousemove="positionTooltip(event)"
+             onmouseleave="hideStepTooltip()">
+          <div class="node-title">Mapping</div>
+          <div class="node-meta">${esc(mapStage.status)} (${mapStage.duration_ms} ms)</div>
+          <div class="node-meta">${mapStage.status === 'FAILED' ? '' : esc(mapStage.detail)}</div>
+          ${mapStage.status === 'FAILED' ? `<div class="node-error">${esc(mapStage.detail)}</div>` : ''}
+        </div>
+        <div class="flow-arrow">&rarr;</div>
+        <div class="flow-node ${statusClass(enrichStage.status)}"
+             onmouseenter="showStepTooltip(event, '${enrichKey}')"
+             onmousemove="positionTooltip(event)"
+             onmouseleave="hideStepTooltip()">
+          <div class="node-title">Enrichment</div>
+          <div class="node-meta">${esc(enrichStage.status)} (${enrichStage.duration_ms} ms)</div>
+          <div class="node-meta">${esc(enrichStage.detail)}</div>
+        </div>`;
+
+      const grouped = new Map();
+      (rec.validation_results || []).forEach((v, vIdx) => {
+        const order = v.execution_order || 1;
+        if (!grouped.has(order)) grouped.set(order, []);
+        grouped.get(order).push({ v, vIdx });
+      });
+
+      const sortedOrders = [...grouped.keys()].sort((a, b) => a - b);
+      if (sortedOrders.length === 0) {
+        const valStage = stages.find(s => s.name === 'Validations') || { status: 'SKIPPED', duration_ms: 0, detail: 'No validators' };
+        const valKey = `r${rowIdx}_val_empty`;
+        stepDetailsMap.set(valKey, {
+          title: `Validations (${valStage.status})`,
+          data: valStage
+        });
+        html += `<div class="flow-arrow">&rarr;</div>
+          <div class="flow-node ${statusClass(valStage.status)}"
+               onmouseenter="showStepTooltip(event, '${valKey}')"
+               onmousemove="positionTooltip(event)"
+               onmouseleave="hideStepTooltip()">
+            <div class="node-title">Validations</div>
+            <div class="node-meta">${esc(valStage.status)}</div>
+            <div class="node-meta">${esc(valStage.detail)}</div>
+          </div>`;
+      } else {
+        sortedOrders.forEach(order => {
+          html += '<div class="flow-arrow">&rarr;</div><div class="flow-stage-col">';
+          grouped.get(order).forEach(({ v, vIdx }) => {
+            let vStatus = 'FAILED';
+            if (v.skipped) vStatus = 'SKIPPED';
+            else if (v.passed && (v.duration_ms || 0) > SLOW_VALIDATOR_MS) vStatus = 'SLOW';
+            else if (v.passed) vStatus = 'SUCCESS';
+
+            const errText = !v.passed
+              ? (v.error || (v.details && (v.details.error || v.details.reason)) || 'Failed')
+              : '';
+
+            const vKey = `r${rowIdx}_v${vIdx}`;
+            stepDetailsMap.set(vKey, {
+              title: `${v.validator} (Order ${order} • ${vStatus})`,
+              data: {
+                passed: v.passed,
+                skipped: v.skipped,
+                http_status: v.http_status,
+                duration_ms: v.duration_ms,
+                error: v.error,
+                request_format: v.request_format,
+                request_payload: v.request_payload,
+                response_details: v.details
+              }
+            });
+
+            html += `
+              <div class="flow-node ${statusClass(vStatus)}"
+                   onmouseenter="showStepTooltip(event, '${vKey}')"
+                   onmousemove="positionTooltip(event)"
+                   onmouseleave="hideStepTooltip()">
+                <div class="node-title">${esc(v.validator)}</div>
+                <div class="node-meta">Order ${order} &bull; ${esc(v.request_format)}${v.http_status ? ' &bull; HTTP ' + v.http_status : ''}</div>
+                <div class="node-meta">${vStatus} (${v.duration_ms || 0} ms)</div>
+                ${errText ? `<div class="node-error">${esc(errText)}</div>` : ''}
+              </div>`;
+          });
+          html += '</div>';
+        });
+      }
+
+      html += '</div>';
+      html += renderErrorTrack(rec);
+      return html;
+    }
+
+    function toggleFlow(idx) {
+      const el = document.getElementById(`flow-row-${idx}`);
+      el.style.display = el.style.display === 'none' ? 'table-row' : 'none';
+    }
+
     async function runSearch() {
       const params = new URLSearchParams();
       const q = document.getElementById('q').value.trim();
@@ -80,29 +323,43 @@
       const data = await res.json();
       const tbody = document.getElementById('resultsBody');
       tbody.innerHTML = '';
+      stepDetailsMap.clear();
 
       if (!Array.isArray(data)) {
         document.getElementById('summary').textContent = data.error || 'Error searching transactions';
         return;
       }
 
-      document.getElementById('summary').textContent = `Found ${data.length} matching transaction(s).`;
+      document.getElementById('summary').textContent = `Found ${data.length} matching transaction(s). Hover over any flow step to inspect its full response.`;
 
-      data.forEach(rec => {
-        const tr = document.createElement('tr');
+      data.forEach((rec, idx) => {
         const ts = new Date(rec.timestamp_epoch_ms).toISOString();
         const badgeClass = rec.status === 'APPROVED' ? 'badge-ok' : 'badge-fail';
+
+        const tr = document.createElement('tr');
         tr.innerHTML = `
-          <td>${ts}</td>
-          <td>${rec.regulation}</td>
-          <td>${rec.product_type}</td>
-          <td class="${badgeClass}">${rec.status}</td>
-          <td><pre>${JSON.stringify({
-            normalized_json: rec.normalized_json,
-            enriched_json: rec.enriched_json,
-            validation_results: rec.validation_results
-          }, null, 2)}</pre></td>`;
+          <td class="col-ts">${ts}</td>
+          <td class="col-reg">${esc(rec.regulation)}</td>
+          <td class="col-prod">${esc(rec.product_type)}</td>
+          <td class="col-status ${badgeClass}">${esc(rec.status)}</td>
+          <td class="col-act"><button onclick="toggleFlow(${idx})">View Flow</button></td>`;
         tbody.appendChild(tr);
+
+        const detailTr = document.createElement('tr');
+        detailTr.id = `flow-row-${idx}`;
+        detailTr.style.display = 'none';
+        detailTr.innerHTML = `
+          <td colspan="5">
+            <div class="flow-panel">
+              ${renderFlowChart(rec, idx)}
+              <pre class="raw-json">${esc(JSON.stringify({
+                normalized_json: rec.normalized_json,
+                enriched_json: rec.enriched_json,
+                validation_results: rec.validation_results
+              }, null, 2))}</pre>
+            </div>
+          </td>`;
+        tbody.appendChild(detailTr);
       });
     }
 

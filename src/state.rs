@@ -24,6 +24,8 @@ pub struct AppState {
     pub output_mode: OutputMode,
     pub elk_config: ElkConfig,
     pub slim_output_log: bool,
+    pub slow_stage_ms: u64,
+    pub slow_validator_ms: u64,
     pub output_tx: mpsc::Sender<OutputRecord>,
 }
 

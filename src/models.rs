@@ -113,7 +113,7 @@ impl ElkConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EnrichmentCondition {
     pub field: String,
-    pub operator: String, // "EQUALS", "NOT_EQUALS", "CONTAINS", "GT", "LT", "GTE", "LTE", "EXISTS"
+    pub operator: String,
     #[serde(default)]
     pub value: String,
 }
@@ -121,7 +121,7 @@ pub struct EnrichmentCondition {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EnrichmentRule {
     pub target_field: String,
-    pub rule_type: String, // "STATIC", "COPY_FIELD", "UPPERCASE", "LOWERCASE"
+    pub rule_type: String,
     pub value_or_source: String,
     #[serde(default)]
     pub condition: Option<EnrichmentCondition>,
@@ -137,7 +137,7 @@ pub struct ValidationEndpoint {
     pub url: String,
     pub timeout_ms: u64,
     #[serde(default = "default_execution_order")]
-    pub execution_order: u32, // Same order runs in parallel; lower order runs first (1 -> 2 -> 3)
+    pub execution_order: u32,
     #[serde(default)]
     pub payload_format: PayloadFormat,
     #[serde(default)]
@@ -173,11 +173,28 @@ pub struct TransactionRequest {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StageStatus {
+    pub name: String,
+    pub status: String, // "SUCCESS", "SLOW", "FAILED", "SKIPPED"
+    pub duration_ms: u64,
+    #[serde(default)]
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ValidationResult {
     pub validator: String,
     #[serde(default = "default_execution_order")]
     pub execution_order: u32,
     pub passed: bool,
+    #[serde(default)]
+    pub skipped: bool,
+    #[serde(default)]
+    pub duration_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub http_status: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
     pub request_format: PayloadFormat,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub request_payload: String,
@@ -193,6 +210,8 @@ pub struct TransactionResponse {
     pub normalized_json: Value,
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub enriched_json: Value,
+    #[serde(default)]
+    pub stage_trace: Vec<StageStatus>,
     pub validation_results: Vec<ValidationResult>,
 }
 

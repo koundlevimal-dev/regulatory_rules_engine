@@ -49,6 +49,14 @@ async fn main() -> std::io::Result<()> {
     let slim_output_log = std::env::var("SLIM_OUTPUT_LOG")
         .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes"))
         .unwrap_or(false);
+    let slow_stage_ms: u64 = std::env::var("SLOW_STAGE_MS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(50);
+    let slow_validator_ms: u64 = std::env::var("SLOW_VALIDATOR_MS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(200);
 
     let output_mode = OutputMode::from_env();
     let elk_config = ElkConfig::from_env();
@@ -72,6 +80,8 @@ async fn main() -> std::io::Result<()> {
         output_mode,
         elk_config: elk_config.clone(),
         slim_output_log,
+        slow_stage_ms,
+        slow_validator_ms,
         output_tx,
     });
 
