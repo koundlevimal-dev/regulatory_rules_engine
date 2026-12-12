@@ -1,46 +1,7 @@
 # Regulatory Rules Engine (1,000 req/sec Production Edition)
 
 A high-throughput Rust (`actix-web`) service for normalizing financial XML payloads (such as FpML) into JSON, enriching fields conditionally based on regulation and product type, mapping and dispatching validation requests in **JSON** or **XML** to external validation APIs (in parallel or ordered stages), and shipping outputs either to **rotating JSONL files** or **directly to ELK (Elasticsearch / Logstash)** via parallel gzip-compressed batch workers.
-## How to run
-```
-cargo run
-```
-### Windows Installation
 
-1. Install C++ Build Tools. Download and run the Microsoft C++ Build Tools installer. During setup, check "Desktop development with C++" and finish the installation. (Skipping this step causes linker 'link.exe' not found errors when running cargo build.)
-2. Download and run rustup. Visit the official Rust Installation Page and download rustup-init.exe.
-3. Follow the prompts. Run the .exe file, press 1 and Enter to proceed with the default installation.
-4. Verify. Close and reopen your terminal (Command Prompt or PowerShell), then check the version:powershell
-```
-   cargo --version
-```
-
-### Linux Installation
-
-1. Install a C compiler/linker. Open your terminal and install your distribution's standard build tools (needed by Cargo to link executables):
-
-• **Ubuntu / Debian:bash**
-```
-   sudo apt update && sudo apt install build-essential curl
-```
-   • **Fedora / RHEL:bash**
-```
-   sudo dnf groupinstall "Development Tools"
-```
-   • **Arch Linux:bash**
-```
-   sudo pacman -S base-devel
-```
-2. Install rustup via terminal. Run the official installation script:bash
-```
-   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-``` 
-   When prompted, press 1 and Enter for the default installation.
-3. Reload your PATH and verify. Apply the environment changes to your current shell and verify Cargo is active:bash
-``` 
-    source "$HOME/.cargo/env"
-    cargo --version
-```
 ## Architecture & How It Works
 
 1. **Per-Rule Persistent Storage (`data/rules/{REG}_{PROD}.json`)**:

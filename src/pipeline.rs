@@ -206,6 +206,7 @@ pub fn enrich_json(mut data: Map<String, Value>, config: &RuleConfig) -> Map<Str
 
 /// Step C: Staged Concurrent / Ordered Validator Execution
 /// Validators with the same `execution_order` run in parallel; lower `execution_order` runs first.
+/// Subsequent stages can reference previous validator responses via `_prev.<field>` or `_responses.<ValidatorName>.<field>`.
 pub async fn run_validations(
     client: &Client,
     enriched_json: &Value,
@@ -215,6 +216,13 @@ pub async fn run_validations(
     for v in validators {
         stages.entry(v.execution_order).or_default().push(v);
     }
+
+    let mut context_map: Map<String, Value> = match enriched_json {
+        Value::Object(m) => m.clone(),
+        _ => Map::new(),
+    };
+    let mut responses_map = Map::new();
+    let mut prev_response = Value::Null;
 
     let mut all_results = Vec::with_capacity(validators.len());
     let mut halted_reason: Option<String> = None;
@@ -238,10 +246,18 @@ pub async fn run_validations(
             continue;
         }
 
+        if !responses_map.is_empty() {
+            context_map.insert("_responses".to_string(), Value::Object(responses_map.clone()));
+        }
+        if !prev_response.is_null() {
+            context_map.insert("_prev".to_string(), prev_response.clone());
+        }
+        let stage_context = Value::Object(context_map.clone());
+
         let futures = stage_validators.into_iter().map(|v| {
             let client = client.clone();
             let validator = v.clone();
-            let mapped_json = build_validator_json(enriched_json, &validator.field_mappings);
+            let mapped_json = build_validator_json(&stage_context, &validator.field_mappings);
 
             async move {
                 let started = std::time::Instant::now();
@@ -345,6 +361,24 @@ pub async fn run_validations(
         });
 
         let stage_results = join_all(futures).await;
+        let mut stage_merged = Map::new();
+        let non_skipped_count = stage_results.iter().filter(|r| !r.skipped).count();
+        for r in &stage_results {
+            if !r.skipped {
+                responses_map.insert(r.validator.clone(), r.details.clone());
+                if let Value::Object(obj) = &r.details {
+                    for (k, val) in obj {
+                        stage_merged.insert(k.clone(), val.clone());
+                    }
+                } else if non_skipped_count == 1 {
+                    prev_response = r.details.clone();
+                }
+            }
+        }
+        if !stage_merged.is_empty() {
+            prev_response = Value::Object(stage_merged);
+        }
+
         if let Some(failed) = stage_results.iter().find(|r| !r.passed) {
             halted_reason = Some(format!(
                 "Halted because '{}' in Order {} failed",

@@ -101,7 +101,7 @@
 
     <div class="card">
       <h3>Validation APIs (Parallel / Ordered Execution &amp; Line-by-Line Request Mapping)</h3>
-      <div class="hint">Execution Order: Validators with the <b>same Order</b> (e.g. 1 &amp; 1) run <b>in parallel</b>. Lower orders run first (1 &rarr; 2 &rarr; 3).</div>
+      <div class="hint">Execution Order: Validators with the <b>same Order</b> (e.g. 1 &amp; 1) run <b>in parallel</b>. Lower orders run first (1 &rarr; 2 &rarr; 3). Later steps can map fields from previous responses using <code>_prev.&lt;field&gt;</code> or <code>_responses.&lt;ValidatorName&gt;.&lt;field&gt;</code>.</div>
       <div class="quick-bar">
         <div class="row">
           <select id="quickValSelect" onchange="pickQuickValidator()"><option value="">-- Select Validator --</option></select>
@@ -119,7 +119,7 @@
           <span class="hint" style="margin:0;">Quick Add/Update Single Request Mapping:</span>
           <input id="quickMapTarget" placeholder="Target Path (e.g. parties.reportingLei)" style="width:240px" />
           <span>&larr;</span>
-          <input id="quickMapSource" list="sourceFieldsDatalist" placeholder="Source Field (select or type)" style="width:220px" />
+          <input id="quickMapSource" list="sourceFieldsDatalist" placeholder="Source (e.g. uti, _prev.decision)" style="width:220px" />
           <button class="secondary" onclick="applyQuickValidator()">Update Validator &amp; Mapping</button>
         </div>
       </div>
@@ -298,7 +298,14 @@
       document.querySelectorAll('.validator-row').forEach((row, i) => {
         const n = row.querySelector('.vn').value.trim();
         const o = row.querySelector('.vo').value || 1;
-        if (n) vSel.innerHTML += `<option value="${i}">[Order ${o}] ${n}</option>`;
+        if (n) {
+          vSel.innerHTML += `<option value="${i}">[Order ${o}] ${n}</option>`;
+          ['_prev.decision', '_prev.status', `_responses.${n}.decision`, `_responses.${n}.status`].forEach(sug => {
+            const opt = document.createElement('option');
+            opt.value = sug;
+            dl.appendChild(opt);
+          });
+        }
       });
     }
 
@@ -547,7 +554,7 @@
           <button class="danger" onclick="this.closest('.validator-row').remove(); refreshQuickDropdowns();">Remove</button>
         </div>
         <div class="mapping-box">
-          <div class="hint">Request Field Mappings (Target Path &larr; Source Enriched JSON Field). Leave empty to send full enriched JSON.</div>
+          <div class="hint">Request Field Mappings (Target Path &larr; Source Field: enriched field, <code>_prev.&lt;field&gt;</code>, or <code>_responses.&lt;ValidatorName&gt;.&lt;field&gt;</code>). Leave empty to send full context.</div>
           <div class="val-map-list"></div>
           <button class="secondary" onclick="addValidatorMappingLine(this.previousElementSibling)">+ Add Field Mapping</button>
         </div>
