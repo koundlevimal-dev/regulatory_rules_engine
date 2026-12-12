@@ -1,0 +1,35 @@
+{
+  "regulation": "EMIR",
+  "product_type": "IRS",
+  "xpath_mappings": {
+    "currency": "string(//swap/swapStream/calculationPeriodAmount/calculation/notionalSchedule/notionalStepSchedule/currency)",
+    "notional": "string(//swap/swapStream/calculationPeriodAmount/calculation/notionalSchedule/notionalStepSchedule/initialValue)",
+    "trade_id": "string(//trade/tradeHeader/partyTradeIdentifier/tradeId)"
+  },
+  "enrichments": [
+    {
+      "target_field": "jurisdiction",
+      "rule_type": "STATIC",
+      "value_or_source": "EU_ESMA"
+    },
+    {
+      "target_field": "asset_class",
+      "rule_type": "STATIC",
+      "value_or_source": "InterestRate"
+    }
+  ],
+  "validators": [
+    {
+      "name": "Droit_ADEPT_Decision",
+      "url": "mock://droit-engine/api/v1/evaluate",
+      "timeout_ms": 500,
+      "payload_format": "JSON",
+      "xml_root_element": null,
+      "field_mappings": {
+        "droit.trade_id": "trade_id",
+        "currency_notional": "notional",
+        "currency_value": "currency"
+      }
+    }
+  ]
+}

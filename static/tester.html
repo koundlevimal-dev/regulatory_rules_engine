@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>XML Transaction Tester</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 1100px; margin: 24px auto; padding: 0 16px; color: #1f2937; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+    nav a { margin-left: 14px; text-decoration: none; color: #2563eb; font-weight: 600; }
+    .card { border: 1px solid #d1d5db; border-radius: 8px; padding: 16px; margin-bottom: 16px; background: #fff; }
+    .row { display: flex; gap: 8px; margin-bottom: 10px; align-items: center; }
+    input, textarea { padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 14px; }
+    button { padding: 8px 14px; border: none; border-radius: 4px; cursor: pointer; background: #2563eb; color: #fff; font-weight: 600; }
+    button.secondary { background: #475569; }
+    pre { background: #f8fafc; padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>XML Transaction Tester</h1>
+    <nav>
+      <a href="/">Rule Manager</a>
+      <a href="/tester">XML Tester</a>
+      <a href="/translator">XML/JSON Translator</a>
+      <a href="/history">Search Transactions</a>
+    </nav>
+  </header>
+
+  <div class="card">
+    <div class="row">
+      <input id="regulation" value="EMIR" placeholder="Regulation" />
+      <input id="product_type" value="IRS" placeholder="Product Type" />
+      <button onclick="processTx()">Process Transaction</button>
+    </div>
+    <textarea id="xml_payload" rows="10" style="width:100%;font-family:monospace"><trade>
+  <tradeHeader>
+    <partyTradeIdentifier><tradeId>TRADE-001</tradeId></partyTradeIdentifier>
+  </tradeHeader>
+  <swap>
+    <swapStream>
+      <calculationPeriodAmount>
+        <calculation>
+          <notionalSchedule>
+            <notionalStepSchedule>
+              <initialValue>1000000</initialValue>
+              <currency>EUR</currency>
+            </notionalStepSchedule>
+          </notionalSchedule>
+        </calculation>
+      </calculationPeriodAmount>
+    </swapStream>
+  </swap>
+</trade></textarea>
+  </div>
+
+  <div class="card">
+    <h3>Transaction Output</h3>
+    <pre id="output">Run a transaction to view normalized, enriched, and per-validator payloads.</pre>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content: space-between;">
+      <h3 style="margin:0">Latest Recorded Outputs</h3>
+      <button class="secondary" onclick="loadHistory()">Refresh</button>
+    </div>
+    <pre id="history">Loading...</pre>
+  </div>
+
+  <script>
+    async function processTx() {
+      const payload = {
+        regulation: document.getElementById('regulation').value.trim(),
+        product_type: document.getElementById('product_type').value.trim(),
+        xml_payload: document.getElementById('xml_payload').value
+      };
+      const res = await fetch('/api/v1/transactions/process', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      document.getElementById('output').textContent = JSON.stringify(data, null, 2);
+      loadHistory();
+    }
+
+    async function loadHistory() {
+      const res = await fetch('/api/v1/transactions/history');
+      const data = await res.json();
+      document.getElementById('history').textContent = JSON.stringify(data, null, 2);
+    }
+
+    loadHistory();
+  </script>
+</body>
+</html>

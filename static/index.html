@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Rule Configuration Manager</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 1150px; margin: 24px auto; padding: 0 16px; color: #1f2937; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+    nav a { margin-left: 14px; text-decoration: none; color: #2563eb; font-weight: 600; }
+    .card { border: 1px solid #d1d5db; border-radius: 8px; padding: 16px; margin-bottom: 16px; background: #fff; }
+    .row { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; flex-wrap: wrap; }
+    input, select, textarea { padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 13px; }
+    button { padding: 7px 12px; border: none; border-radius: 4px; cursor: pointer; background: #2563eb; color: #fff; font-weight: 600; font-size: 13px; }
+    button.secondary { background: #475569; }
+    button.danger { background: #dc2626; }
+    button.tab-active { background: #1d4ed8; box-shadow: inset 0 -2px 0 #93c5fd; }
+    h3 { margin-top: 0; }
+    .quick-bar { background: #f8fafc; padding: 10px; border-radius: 6px; margin-bottom: 10px; border: 1px dashed #cbd5e1; }
+    .mapping-box { background: #f8fafc; padding: 10px; border-radius: 6px; margin-top: 8px; border: 1px solid #e2e8f0; }
+    .hint { font-size: 12px; color: #64748b; margin: 4px 0 8px 0; }
+    pre.val-preview { background: #0f172a; color: #e2e8f0; padding: 10px; border-radius: 6px; font-size: 12px; overflow-x: auto; display: none; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Rule Configuration Manager</h1>
+    <nav>
+      <a href="/">Rule Manager</a>
+      <a href="/tester">XML Tester</a>
+      <a href="/translator">XML/JSON Translator</a>
+      <a href="/history">Search Transactions</a>
+    </nav>
+  </header>
+
+  <datalist id="sourceFieldsDatalist"></datalist>
+
+  <div class="card">
+    <div class="row">
+      <label>Load Rule:
+        <select id="ruleSelect" onchange="selectRule()"></select>
+      </label>
+      <button class="secondary" onclick="reloadFromDisk()">Reload from Disk</button>
+      <button class="danger" onclick="deleteSelectedRule()">Delete Rule</button>
+      <span style="margin-left:auto;">
+        <button id="btnUiMode" class="tab-active" onclick="switchMode('ui')">UI Single-Value Editor</button>
+        <button id="btnJsonMode" class="secondary" onclick="switchMode('json')">Full JSON Editor</button>
+      </span>
+    </div>
+    <div class="row">
+      <input id="regulation" placeholder="Regulation (e.g. EMIR)" />
+      <input id="product_type" placeholder="Product Type (e.g. FRRFXS)" />
+    </div>
+  </div>
+
+  <!-- UI Form Mode -->
+  <div id="uiEditorSection">
+    <div class="card">
+      <h3>XPath Mappings (Single-Value Quick Update or Row List)</h3>
+      <div class="row quick-bar">
+        <select id="quickXpathSelect" onchange="pickQuickXpath()"><option value="">-- Select Field to Update --</option></select>
+        <input id="quickXpathKey" placeholder="json_key" />
+        <input id="quickXpathVal" placeholder="XPath expression" style="flex:1" />
+        <button class="secondary" onclick="applyQuickXpath()">Add / Update Field</button>
+      </div>
+      <div id="xpathList"></div>
+      <button class="secondary" onclick="addXPathRow()">+ Add XPath Row</button>
+    </div>
+
+    <div class="card">
+      <h3>Enrichment Rules (with Optional Conditions)</h3>
+      <div class="quick-bar">
+        <div class="row">
+          <select id="quickEnrichSelect" onchange="pickQuickEnrich()"><option value="">-- Select Target Field --</option></select>
+          <input id="quickEnrichTarget" placeholder="target_field" />
+          <select id="quickEnrichType">
+            <option>STATIC</option><option>COPY_FIELD</option><option>UPPERCASE</option><option>LOWERCASE</option>
+          </select>
+          <input id="quickEnrichVal" placeholder="value_or_source" style="flex:1" />
+        </div>
+        <div class="row" style="margin-bottom:0;">
+          <span class="hint" style="margin:0;">Optional Condition (IF):</span>
+          <input id="quickEnrichCondField" list="sourceFieldsDatalist" placeholder="condition field (e.g. notional_amount)" style="width:210px" />
+          <select id="quickEnrichCondOp">
+            <option value="">(Always Run)</option>
+            <option value="EQUALS">EQUALS</option>
+            <option value="NOT_EQUALS">NOT_EQUALS</option>
+            <option value="CONTAINS">CONTAINS</option>
+            <option value="GT">GT (&gt;)</option>
+            <option value="GTE">GTE (&gt;=)</option>
+            <option value="LT">LT (&lt;)</option>
+            <option value="LTE">LTE (&lt;=)</option>
+            <option value="EXISTS">EXISTS</option>
+          </select>
+          <input id="quickEnrichCondVal" placeholder="compare value (e.g. 1000000)" style="width:180px" />
+          <button class="secondary" onclick="applyQuickEnrich()">Add / Update Enrichment</button>
+        </div>
+      </div>
+      <div id="enrichmentList"></div>
+      <button class="secondary" onclick="addEnrichmentRow()">+ Add Enrichment Row</button>
+    </div>
+
+    <div class="card">
+      <h3>Validation APIs (Parallel / Ordered Execution &amp; Line-by-Line Request Mapping)</h3>
+      <div class="hint">Execution Order: Validators with the <b>same Order</b> (e.g. 1 &amp; 1) run <b>in parallel</b>. Lower orders run first (1 &rarr; 2 &rarr; 3).</div>
+      <div class="quick-bar">
+        <div class="row">
+          <select id="quickValSelect" onchange="pickQuickValidator()"><option value="">-- Select Validator --</option></select>
+          <input id="quickValName" placeholder="Validator Name" />
+          <input id="quickValUrl" placeholder="URL (or mock://...)" style="flex:1" />
+          <label>Order <input id="quickValOrder" type="number" min="1" value="1" style="width:55px" /></label>
+          <label>Timeout <input id="quickValTimeout" type="number" value="500" style="width:70px" /></label>
+          <select id="quickValFmt" onchange="toggleQuickRootHint()">
+            <option value="JSON">JSON</option>
+            <option value="XML">XML</option>
+          </select>
+          <input id="quickValRoot" placeholder="XML Root (e.g. LeiValidationRequest)" style="width:185px" />
+        </div>
+        <div class="row" style="margin-bottom:0;">
+          <span class="hint" style="margin:0;">Quick Add/Update Single Request Mapping:</span>
+          <input id="quickMapTarget" placeholder="Target Path (e.g. parties.reportingLei)" style="width:240px" />
+          <span>&larr;</span>
+          <input id="quickMapSource" list="sourceFieldsDatalist" placeholder="Source Field (select or type)" style="width:220px" />
+          <button class="secondary" onclick="applyQuickValidator()">Update Validator &amp; Mapping</button>
+        </div>
+      </div>
+
+      <div id="validatorList"></div>
+      <button class="secondary" onclick="addValidatorRow()">+ Add Validator</button>
+    </div>
+  </div>
+
+  <!-- Full JSON Mode -->
+  <div id="jsonEditorSection" class="card" style="display:none;">
+    <h3>Full RuleConfig JSON Editor</h3>
+    <textarea id="fullJsonArea" rows="24" style="width:100%;font-family:monospace;"></textarea>
+    <div class="row" style="margin-top:8px;">
+      <button class="secondary" onclick="applyJsonToUi()">Apply JSON to UI Form</button>
+    </div>
+  </div>
+
+  <button onclick="saveRule()">Save &amp; Persist Rule</button>
+  <span id="statusMsg" style="margin-left: 12px; font-weight: 600;"></span>
+
+  <script>
+    let ruleSummaries = [];
+    let currentMode = 'ui';
+
+    async function loadRules() {
+      const res = await fetch('/api/v1/config/rules');
+      ruleSummaries = await res.json();
+      const sel = document.getElementById('ruleSelect');
+      sel.innerHTML = '<option value="">-- New Rule --</option>';
+      ruleSummaries.forEach((r) => {
+        const opt = document.createElement('option');
+        opt.value = `${r.regulation}/${r.product_type}`;
+        opt.textContent = `${r.regulation} : ${r.product_type} (${r.xpath_count} fields)`;
+        sel.appendChild(opt);
+      });
+      if (ruleSummaries.length > 0) {
+        sel.value = `${ruleSummaries[0].regulation}/${ruleSummaries[0].product_type}`;
+        await selectRule();
+      }
+    }
+
+    async function selectRule() {
+      const val = document.getElementById('ruleSelect').value;
+      if (!val) {
+        populateUiFromRule({ regulation: '', product_type: '', xpath_mappings: {}, enrichments: [], validators: [] });
+        return;
+      }
+      const res = await fetch(`/api/v1/config/rules/${val}`);
+      const r = await res.json();
+      populateUiFromRule(r);
+    }
+
+    function populateUiFromRule(r) {
+      document.getElementById('regulation').value = r.regulation || '';
+      document.getElementById('product_type').value = r.product_type || '';
+
+      document.getElementById('xpathList').innerHTML = '';
+      Object.entries(r.xpath_mappings || {}).forEach(([k, v]) => addXPathRow(k, v));
+
+      document.getElementById('enrichmentList').innerHTML = '';
+      (r.enrichments || []).forEach(e => addEnrichmentRow(e));
+
+      document.getElementById('validatorList').innerHTML = '';
+      const sortedVals = [...(r.validators || [])].sort((a, b) => (a.execution_order || 1) - (b.execution_order || 1));
+      sortedVals.forEach(v => addValidatorRow(v));
+
+      document.getElementById('fullJsonArea').value = JSON.stringify(r, null, 2);
+      refreshQuickDropdowns();
+    }
+
+    function buildRuleFromUi() {
+      const xpath_mappings = {};
+      document.querySelectorAll('.xpath-row').forEach(row => {
+        const k = row.querySelector('.xk').value.trim();
+        const v = row.querySelector('.xv').value.trim();
+        if (k) xpath_mappings[k] = v;
+      });
+      const enrichments = [];
+      document.querySelectorAll('.enrich-row').forEach(row => {
+        const target_field = row.querySelector('.et').value.trim();
+        const rule_type = row.querySelector('.ert').value;
+        const value_or_source = row.querySelector('.evs').value;
+        const cf = row.querySelector('.ecf').value.trim();
+        const co = row.querySelector('.eco').value;
+        const cv = row.querySelector('.ecv').value;
+        const condition = (co && cf) ? { field: cf, operator: co, value: cv } : null;
+        if (target_field) enrichments.push({ target_field, rule_type, value_or_source, condition });
+      });
+      const validators = [];
+      for (const row of document.querySelectorAll('.validator-row')) {
+        const name = row.querySelector('.vn').value.trim();
+        const url = row.querySelector('.vu').value.trim();
+        const execution_order = Math.max(1, Number(row.querySelector('.vo').value) || 1);
+        const timeout_ms = Number(row.querySelector('.vt').value) || 500;
+        const payload_format = row.querySelector('.vf').value;
+        const xml_root_element = row.querySelector('.vr').value.trim() || null;
+        const field_mappings = {};
+        row.querySelectorAll('.val-map-item').forEach(mRow => {
+          const target = mRow.querySelector('.vmt').value.trim();
+          const source = mRow.querySelector('.vms').value.trim();
+          if (target && source) field_mappings[target] = source;
+        });
+        if (name && url) {
+          validators.push({ name, url, timeout_ms, execution_order, payload_format, xml_root_element, field_mappings });
+        }
+      }
+      return {
+        regulation: document.getElementById('regulation').value.trim(),
+        product_type: document.getElementById('product_type').value.trim(),
+        xpath_mappings,
+        enrichments,
+        validators
+      };
+    }
+
+    function switchMode(mode) {
+      if (mode === 'json') {
+        document.getElementById('fullJsonArea').value = JSON.stringify(buildRuleFromUi(), null, 2);
+        document.getElementById('uiEditorSection').style.display = 'none';
+        document.getElementById('jsonEditorSection').style.display = 'block';
+        document.getElementById('btnJsonMode').className = 'tab-active';
+        document.getElementById('btnUiMode').className = 'secondary';
+      } else {
+        applyJsonToUi();
+        document.getElementById('uiEditorSection').style.display = 'block';
+        document.getElementById('jsonEditorSection').style.display = 'none';
+        document.getElementById('btnUiMode').className = 'tab-active';
+        document.getElementById('btnJsonMode').className = 'secondary';
+      }
+      currentMode = mode;
+    }
+
+    function applyJsonToUi() {
+      try {
+        const parsed = JSON.parse(document.getElementById('fullJsonArea').value);
+        populateUiFromRule(parsed);
+      } catch (e) {
+        alert('Invalid Full JSON: ' + e);
+      }
+    }
+
+    function refreshQuickDropdowns() {
+      const fields = new Set(['_regulation', '_product_type']);
+
+      const xSel = document.getElementById('quickXpathSelect');
+      xSel.innerHTML = '<option value="">-- Select XPath Field --</option>';
+      document.querySelectorAll('.xpath-row').forEach((row, i) => {
+        const k = row.querySelector('.xk').value.trim();
+        if (k) {
+          xSel.innerHTML += `<option value="${i}">${k}</option>`;
+          fields.add(k);
+        }
+      });
+
+      const eSel = document.getElementById('quickEnrichSelect');
+      eSel.innerHTML = '<option value="">-- Select Enrichment --</option>';
+      document.querySelectorAll('.enrich-row').forEach((row, i) => {
+        const t = row.querySelector('.et').value.trim();
+        if (t) {
+          eSel.innerHTML += `<option value="${i}">${t}</option>`;
+          fields.add(t);
+        }
+      });
+
+      const dl = document.getElementById('sourceFieldsDatalist');
+      dl.innerHTML = '';
+      [...fields].sort().forEach(f => {
+        const opt = document.createElement('option');
+        opt.value = f;
+        dl.appendChild(opt);
+      });
+
+      const vSel = document.getElementById('quickValSelect');
+      vSel.innerHTML = '<option value="">-- Select Validator --</option>';
+      document.querySelectorAll('.validator-row').forEach((row, i) => {
+        const n = row.querySelector('.vn').value.trim();
+        const o = row.querySelector('.vo').value || 1;
+        if (n) vSel.innerHTML += `<option value="${i}">[Order ${o}] ${n}</option>`;
+      });
+    }
+
+    function pickQuickXpath() {
+      const idx = document.getElementById('quickXpathSelect').value;
+      if (idx === '') return;
+      const row = document.querySelectorAll('.xpath-row')[Number(idx)];
+      document.getElementById('quickXpathKey').value = row.querySelector('.xk').value;
+      document.getElementById('quickXpathVal').value = row.querySelector('.xv').value;
+    }
+
+    function applyQuickXpath() {
+      const k = document.getElementById('quickXpathKey').value.trim();
+      const v = document.getElementById('quickXpathVal').value.trim();
+      if (!k) return;
+      const rows = [...document.querySelectorAll('.xpath-row')];
+      const existing = rows.find(r => r.querySelector('.xk').value.trim() === k);
+      if (existing) { existing.querySelector('.xv').value = v; }
+      else { addXPathRow(k, v); }
+      refreshQuickDropdowns();
+    }
+
+    function pickQuickEnrich() {
+      const idx = document.getElementById('quickEnrichSelect').value;
+      if (idx === '') return;
+      const row = document.querySelectorAll('.enrich-row')[Number(idx)];
+      document.getElementById('quickEnrichTarget').value = row.querySelector('.et').value;
+      document.getElementById('quickEnrichType').value = row.querySelector('.ert').value;
+      document.getElementById('quickEnrichVal').value = row.querySelector('.evs').value;
+      document.getElementById('quickEnrichCondField').value = row.querySelector('.ecf').value;
+      document.getElementById('quickEnrichCondOp').value = row.querySelector('.eco').value;
+      document.getElementById('quickEnrichCondVal').value = row.querySelector('.ecv').value;
+    }
+
+    function applyQuickEnrich() {
+      const t = document.getElementById('quickEnrichTarget').value.trim();
+      const rt = document.getElementById('quickEnrichType').value;
+      const vs = document.getElementById('quickEnrichVal').value;
+      const cf = document.getElementById('quickEnrichCondField').value.trim();
+      const co = document.getElementById('quickEnrichCondOp').value;
+      const cv = document.getElementById('quickEnrichCondVal').value;
+      if (!t) return;
+      const condition = (co && cf) ? { field: cf, operator: co, value: cv } : null;
+      const rows = [...document.querySelectorAll('.enrich-row')];
+      const existing = rows.find(r => r.querySelector('.et').value.trim() === t);
+      if (existing) {
+        existing.querySelector('.ert').value = rt;
+        existing.querySelector('.evs').value = vs;
+        existing.querySelector('.ecf').value = cf;
+        existing.querySelector('.eco').value = co;
+        existing.querySelector('.ecv').value = cv;
+      } else {
+        addEnrichmentRow({ target_field: t, rule_type: rt, value_or_source: vs, condition });
+      }
+      refreshQuickDropdowns();
+    }
+
+    function pickQuickValidator() {
+      const idx = document.getElementById('quickValSelect').value;
+      if (idx === '') return;
+      const row = document.querySelectorAll('.validator-row')[Number(idx)];
+      document.getElementById('quickValName').value = row.querySelector('.vn').value;
+      document.getElementById('quickValUrl').value = row.querySelector('.vu').value;
+      document.getElementById('quickValOrder').value = row.querySelector('.vo').value;
+      document.getElementById('quickValTimeout').value = row.querySelector('.vt').value;
+      document.getElementById('quickValFmt').value = row.querySelector('.vf').value;
+      document.getElementById('quickValRoot').value = row.querySelector('.vr').value;
+    }
+
+    function toggleQuickRootHint() {
+      const fmt = document.getElementById('quickValFmt').value;
+      document.getElementById('quickValRoot').disabled = (fmt !== 'XML');
+    }
+
+    function applyQuickValidator() {
+      const n = document.getElementById('quickValName').value.trim();
+      const u = document.getElementById('quickValUrl').value.trim();
+      const o = Math.max(1, Number(document.getElementById('quickValOrder').value) || 1);
+      const t = Number(document.getElementById('quickValTimeout').value) || 500;
+      const f = document.getElementById('quickValFmt').value;
+      const r = document.getElementById('quickValRoot').value.trim();
+      const mapTarget = document.getElementById('quickMapTarget').value.trim();
+      const mapSource = document.getElementById('quickMapSource').value.trim();
+      if (!n) return;
+
+      const rows = [...document.querySelectorAll('.validator-row')];
+      let targetRow = rows.find(row => row.querySelector('.vn').value.trim() === n);
+      if (targetRow) {
+        if (u) targetRow.querySelector('.vu').value = u;
+        targetRow.querySelector('.vo').value = o;
+        targetRow.querySelector('.vt').value = t;
+        targetRow.querySelector('.vf').value = f;
+        targetRow.querySelector('.vr').value = r;
+      } else {
+        targetRow = addValidatorRow({
+          name: n,
+          url: u || 'mock://validator/api/v1/evaluate',
+          execution_order: o,
+          timeout_ms: t,
+          payload_format: f,
+          xml_root_element: r || null,
+          field_mappings: {}
+        });
+      }
+
+      if (mapTarget && mapSource) {
+        const mRows = [...targetRow.querySelectorAll('.val-map-item')];
+        const existingMap = mRows.find(m => m.querySelector('.vmt').value.trim() === mapTarget);
+        if (existingMap) {
+          existingMap.querySelector('.vms').value = mapSource;
+        } else {
+          addValidatorMappingLine(targetRow.querySelector('.val-map-list'), mapTarget, mapSource);
+        }
+        document.getElementById('quickMapTarget').value = '';
+        document.getElementById('quickMapSource').value = '';
+      }
+      refreshQuickDropdowns();
+    }
+
+    function addXPathRow(k = "", v = "") {
+      const div = document.createElement('div');
+      div.className = 'row xpath-row';
+      div.innerHTML = `<input class="xk" placeholder="json_key" value="${k}" onchange="refreshQuickDropdowns()" />
+        <input class="xv" placeholder="XPath expression" style="flex:1" value="${v.replace(/"/g, '&quot;')}" />
+        <button class="danger" onclick="this.parentElement.remove(); refreshQuickDropdowns();">Remove</button>`;
+      document.getElementById('xpathList').appendChild(div);
+    }
+
+    function addEnrichmentRow(e = {}) {
+      const t = e.target_field || '';
+      const rt = e.rule_type || 'STATIC';
+      const vs = e.value_or_source || '';
+      const cf = e.condition?.field || '';
+      const co = e.condition?.operator || '';
+      const cv = e.condition?.value || '';
+      const div = document.createElement('div');
+      div.className = 'row enrich-row';
+      div.innerHTML = `<input class="et" placeholder="target_field" value="${t}" onchange="refreshQuickDropdowns()" />
+        <select class="ert">
+          <option ${rt==='STATIC'?'selected':''}>STATIC</option>
+          <option ${rt==='COPY_FIELD'?'selected':''}>COPY_FIELD</option>
+          <option ${rt==='UPPERCASE'?'selected':''}>UPPERCASE</option>
+          <option ${rt==='LOWERCASE'?'selected':''}>LOWERCASE</option>
+        </select>
+        <input class="evs" placeholder="value_or_source" value="${vs}" />
+        <span>IF</span>
+        <input class="ecf" list="sourceFieldsDatalist" placeholder="cond field" value="${cf}" style="width:140px" />
+        <select class="eco">
+          <option value="" ${co===''?'selected':''}>(Always)</option>
+          <option value="EQUALS" ${co==='EQUALS'?'selected':''}>EQUALS</option>
+          <option value="NOT_EQUALS" ${co==='NOT_EQUALS'?'selected':''}>NOT_EQUALS</option>
+          <option value="CONTAINS" ${co==='CONTAINS'?'selected':''}>CONTAINS</option>
+          <option value="GT" ${co==='GT'?'selected':''}>GT (&gt;)</option>
+          <option value="GTE" ${co==='GTE'?'selected':''}>GTE (&gt;=)</option>
+          <option value="LT" ${co==='LT'?'selected':''}>LT (&lt;)</option>
+          <option value="LTE" ${co==='LTE'?'selected':''}>LTE (&lt;=)</option>
+          <option value="EXISTS" ${co==='EXISTS'?'selected':''}>EXISTS</option>
+        </select>
+        <input class="ecv" placeholder="cond value" value="${cv}" style="width:120px" />
+        <button class="danger" onclick="this.parentElement.remove(); refreshQuickDropdowns();">Remove</button>`;
+      document.getElementById('enrichmentList').appendChild(div);
+    }
+
+    function addValidatorMappingLine(container, target = "", source = "") {
+      const div = document.createElement('div');
+      div.className = 'row val-map-item';
+      div.innerHTML = `
+        <input class="vmt" placeholder="Target Path (e.g. parties.reportingLei)" style="flex:1" value="${target}" />
+        <span>&larr;</span>
+        <input class="vms" list="sourceFieldsDatalist" placeholder="Source Field (e.g. reporting_party_lei)" style="flex:1" value="${source}" />
+        <button class="danger" onclick="this.parentElement.remove()">Remove</button>`;
+      container.appendChild(div);
+    }
+
+    function setNestedObj(obj, path, val) {
+      const parts = path.split('.');
+      let cur = obj;
+      for (let i = 0; i < parts.length - 1; i++) {
+        if (typeof cur[parts[i]] !== 'object' || cur[parts[i]] === null) cur[parts[i]] = {};
+        cur = cur[parts[i]];
+      }
+      cur[parts[parts.length - 1]] = val;
+    }
+
+    function objToXml(tag, obj, indent = 0) {
+      const pad = '  '.repeat(indent);
+      if (typeof obj !== 'object' || obj === null) {
+        return `${pad}<${tag}>${String(obj)}</${tag}>\n`;
+      }
+      let out = `${pad}<${tag}>\n`;
+      for (const k of Object.keys(obj).sort()) {
+        out += objToXml(k, obj[k], indent + 1);
+      }
+      out += `${pad}</${tag}>\n`;
+      return out;
+    }
+
+    function previewValidatorRequest(btn) {
+      const row = btn.closest('.validator-row');
+      const pre = row.querySelector('.val-preview');
+      if (pre.style.display === 'block') {
+        pre.style.display = 'none';
+        return;
+      }
+      const fmt = row.querySelector('.vf').value;
+      const root = row.querySelector('.vr').value.trim() || 'ValidationRequest';
+      const mapped = {};
+      let hasMappings = false;
+      row.querySelectorAll('.val-map-item').forEach(m => {
+        const t = m.querySelector('.vmt').value.trim();
+        const s = m.querySelector('.vms').value.trim();
+        if (t && s) {
+          hasMappings = true;
+          setNestedObj(mapped, t, `<sample_${s}>`);
+        }
+      });
+      if (!hasMappings) {
+        document.querySelectorAll('.xpath-row').forEach(xr => {
+          const k = xr.querySelector('.xk').value.trim();
+          if (k) mapped[k] = `<sample_${k}>`;
+        });
+      }
+      pre.textContent = fmt === 'XML'
+        ? `<?xml version="1.0" encoding="UTF-8"?>\n` + objToXml(root, mapped, 0)
+        : JSON.stringify(mapped, null, 2);
+      pre.style.display = 'block';
+    }
+
+    function addValidatorRow(v = {}) {
+      const div = document.createElement('div');
+      div.className = 'card validator-row';
+      const fmt = v.payload_format || 'JSON';
+      const order = v.execution_order || 1;
+      div.innerHTML = `
+        <div class="row">
+          <input class="vn" placeholder="Validator Name" value="${v.name || ''}" onchange="refreshQuickDropdowns()" />
+          <input class="vu" placeholder="URL (or mock://...)" style="flex:1" value="${v.url || ''}" />
+          <label>Order <input class="vo" type="number" min="1" value="${order}" style="width:55px" onchange="refreshQuickDropdowns()" /></label>
+          <label>Timeout <input class="vt" type="number" value="${v.timeout_ms || 500}" style="width:70px" /></label>
+          <select class="vf">
+            <option value="JSON" ${fmt==='JSON'?'selected':''}>JSON</option>
+            <option value="XML" ${fmt==='XML'?'selected':''}>XML</option>
+          </select>
+          <input class="vr" placeholder="XML Root (optional)" value="${v.xml_root_element || ''}" />
+          <button class="secondary" onclick="previewValidatorRequest(this)">Preview Request</button>
+          <button class="danger" onclick="this.closest('.validator-row').remove(); refreshQuickDropdowns();">Remove</button>
+        </div>
+        <div class="mapping-box">
+          <div class="hint">Request Field Mappings (Target Path &larr; Source Enriched JSON Field). Leave empty to send full enriched JSON.</div>
+          <div class="val-map-list"></div>
+          <button class="secondary" onclick="addValidatorMappingLine(this.previousElementSibling)">+ Add Field Mapping</button>
+        </div>
+        <pre class="val-preview"></pre>`;
+      const list = div.querySelector('.val-map-list');
+      Object.entries(v.field_mappings || {}).forEach(([t, s]) => addValidatorMappingLine(list, t, s));
+      document.getElementById('validatorList').appendChild(div);
+      return div;
+    }
+
+    async function saveRule() {
+      let payload;
+      try {
+        payload = currentMode === 'json'
+          ? JSON.parse(document.getElementById('fullJsonArea').value)
+          : buildRuleFromUi();
+      } catch (e) {
+        alert('Invalid JSON: ' + e);
+        return;
+      }
+
+      const res = await fetch('/api/v1/config/rules', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      document.getElementById('statusMsg').textContent = res.ok ? data.message : data.error;
+      await loadRules();
+    }
+
+    async function reloadFromDisk() {
+      const res = await fetch('/api/v1/config/reload', { method: 'POST' });
+      const data = await res.json();
+      document.getElementById('statusMsg').textContent = res.ok
+        ? `Reloaded ${data.count} rule(s) from directory`
+        : data.error;
+      await loadRules();
+    }
+
+    async function deleteSelectedRule() {
+      const reg = document.getElementById('regulation').value.trim();
+      const prod = document.getElementById('product_type').value.trim();
+      if (!reg || !prod) return;
+      const res = await fetch(`/api/v1/config/rules/${encodeURIComponent(reg)}/${encodeURIComponent(prod)}`, {
+        method: 'DELETE'
+      });
+      const data = await res.json();
+      document.getElementById('statusMsg').textContent = res.ok ? data.message : data.error;
+      await loadRules();
+    }
+
+    loadRules();
+  </script>
+</body>
+</html>

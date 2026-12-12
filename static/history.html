@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Search Old Transactions</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 1150px; margin: 24px auto; padding: 0 16px; color: #1f2937; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+    nav a { margin-left: 14px; text-decoration: none; color: #2563eb; font-weight: 600; }
+    .card { border: 1px solid #d1d5db; border-radius: 8px; padding: 16px; margin-bottom: 16px; background: #fff; }
+    .row { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; flex-wrap: wrap; }
+    input, select { padding: 7px 9px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 14px; }
+    button { padding: 8px 14px; border: none; border-radius: 4px; cursor: pointer; background: #2563eb; color: #fff; font-weight: 600; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { border-bottom: 1px solid #e5e7eb; padding: 8px; text-align: left; vertical-align: top; }
+    th { background: #f8fafc; }
+    .badge-ok { color: #166534; font-weight: 700; }
+    .badge-fail { color: #991b1b; font-weight: 700; }
+    pre { background: #f8fafc; padding: 8px; border-radius: 4px; max-height: 220px; overflow: auto; font-size: 11px; margin: 0; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Search All Old Transactions</h1>
+    <nav>
+      <a href="/">Rule Manager</a>
+      <a href="/tester">XML Tester</a>
+      <a href="/translator">XML/JSON Translator</a>
+      <a href="/history">Search Transactions</a>
+    </nav>
+  </header>
+
+  <div class="card">
+    <div class="row">
+      <input id="q" placeholder="Search keyword (trade ID, UTI, LEI, field value...)" style="flex:1" />
+      <input id="reg" placeholder="Regulation (e.g. EMIR)" style="width:150px" />
+      <input id="prod" placeholder="Product (e.g. IRS)" style="width:150px" />
+      <select id="status">
+        <option value="ALL">All Statuses</option>
+        <option value="APPROVED">APPROVED</option>
+        <option value="REJECTED">REJECTED</option>
+      </select>
+      <input id="limit" type="number" value="100" min="1" max="500" style="width:80px" />
+      <button onclick="runSearch()">Search</button>
+    </div>
+    <div id="summary" style="font-size: 13px; color: #475569;"></div>
+  </div>
+
+  <div class="card">
+    <table>
+      <thead>
+        <tr>
+          <th>Timestamp (UTC)</th>
+          <th>Regulation</th>
+          <th>Product</th>
+          <th>Status</th>
+          <th>Payload &amp; Validation Details</th>
+        </tr>
+      </thead>
+      <tbody id="resultsBody"></tbody>
+    </table>
+  </div>
+
+  <script>
+    async function runSearch() {
+      const params = new URLSearchParams();
+      const q = document.getElementById('q').value.trim();
+      const reg = document.getElementById('reg').value.trim();
+      const prod = document.getElementById('prod').value.trim();
+      const status = document.getElementById('status').value;
+      const limit = document.getElementById('limit').value;
+
+      if (q) params.set('q', q);
+      if (reg) params.set('regulation', reg);
+      if (prod) params.set('product_type', prod);
+      if (status && status !== 'ALL') params.set('status', status);
+      if (limit) params.set('limit', limit);
+
+      const res = await fetch(`/api/v1/transactions/search?${params.toString()}`);
+      const data = await res.json();
+      const tbody = document.getElementById('resultsBody');
+      tbody.innerHTML = '';
+
+      if (!Array.isArray(data)) {
+        document.getElementById('summary').textContent = data.error || 'Error searching transactions';
+        return;
+      }
+
+      document.getElementById('summary').textContent = `Found ${data.length} matching transaction(s).`;
+
+      data.forEach(rec => {
+        const tr = document.createElement('tr');
+        const ts = new Date(rec.timestamp_epoch_ms).toISOString();
+        const badgeClass = rec.status === 'APPROVED' ? 'badge-ok' : 'badge-fail';
+        tr.innerHTML = `
+          <td>${ts}</td>
+          <td>${rec.regulation}</td>
+          <td>${rec.product_type}</td>
+          <td class="${badgeClass}">${rec.status}</td>
+          <td><pre>${JSON.stringify({
+            normalized_json: rec.normalized_json,
+            enriched_json: rec.enriched_json,
+            validation_results: rec.validation_results
+          }, null, 2)}</pre></td>`;
+        tbody.appendChild(tr);
+      });
+    }
+
+    runSearch();
+  </script>
+</body>
+</html>

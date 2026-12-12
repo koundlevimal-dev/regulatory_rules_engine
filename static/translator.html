@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>XML-to-XML / JSON Translator</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 1150px; margin: 24px auto; padding: 0 16px; color: #1f2937; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+    nav a { margin-left: 14px; text-decoration: none; color: #2563eb; font-weight: 600; }
+    .card { border: 1px solid #d1d5db; border-radius: 8px; padding: 16px; margin-bottom: 16px; background: #fff; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .row { display: flex; gap: 8px; margin-bottom: 10px; align-items: center; flex-wrap: wrap; }
+    input, select, textarea { padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 13px; font-family: monospace; }
+    button { padding: 8px 14px; border: none; border-radius: 4px; cursor: pointer; background: #2563eb; color: #fff; font-weight: 600; }
+    button.secondary { background: #475569; }
+    pre { background: #f8fafc; padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 12px; min-height: 120px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>XML-to-XML / JSON Mapping Translator</h1>
+    <nav>
+      <a href="/">Rule Manager</a>
+      <a href="/tester">XML Tester</a>
+      <a href="/translator">XML/JSON Translator</a>
+      <a href="/history">Search Transactions</a>
+    </nav>
+  </header>
+
+  <div class="card">
+    <div class="row">
+      <label>Prefill from Rule:
+        <select id="rulePreset" onchange="applyPreset()"><option value="">-- Custom --</option></select>
+      </label>
+      <input id="xmlRoot" value="TranslatedPayload" placeholder="Target XML Root Element" />
+      <button onclick="runTranslate()">Translate XML &rarr; JSON &amp; XML</button>
+    </div>
+    <label>Source XML Payload:</label>
+    <textarea id="srcXml" rows="8" style="width:100%"><trade>
+  <tradeHeader>
+    <partyTradeIdentifier><tradeId>TRADE-999</tradeId></partyTradeIdentifier>
+  </tradeHeader>
+  <swap>
+    <swapStream>
+      <calculationPeriodAmount>
+        <calculation>
+          <notionalSchedule>
+            <notionalStepSchedule>
+              <initialValue>2500000</initialValue>
+              <currency>USD</currency>
+            </notionalStepSchedule>
+          </notionalSchedule>
+        </calculation>
+      </calculationPeriodAmount>
+    </swapStream>
+  </swap>
+</trade></textarea>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h3>1. XPath Mappings (JSON Key &rarr; XPath)</h3>
+      <textarea id="xpathJson" rows="8" style="width:100%">{
+  "trade_id": "string(//trade/tradeHeader/partyTradeIdentifier/tradeId)",
+  "notional": "string(//swap/swapStream/calculationPeriodAmount/calculation/notionalSchedule/notionalStepSchedule/initialValue)",
+  "currency": "string(//swap/swapStream/calculationPeriodAmount/calculation/notionalSchedule/notionalStepSchedule/currency)"
+}</textarea>
+    </div>
+    <div class="card">
+      <h3>2. Target JSON/XML Field Mappings (Target &rarr; Source)</h3>
+      <textarea id="fieldJson" rows="8" style="width:100%">{
+  "header.tradeId": "trade_id",
+  "economics.amount": "notional",
+  "economics.ccy": "currency"
+}</textarea>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h3>Extracted &amp; Mapped JSON</h3>
+      <pre id="outJson"></pre>
+    </div>
+    <div class="card">
+      <h3>Translated Target XML</h3>
+      <pre id="outXml"></pre>
+    </div>
+  </div>
+
+  <script>
+    async function loadPresets() {
+      const res = await fetch('/api/v1/config/rules');
+      const rules = await res.json();
+      const sel = document.getElementById('rulePreset');
+      rules.forEach(r => {
+        const opt = document.createElement('option');
+        opt.value = `${r.regulation}/${r.product_type}`;
+        opt.textContent = `${r.regulation} : ${r.product_type}`;
+        sel.appendChild(opt);
+      });
+    }
+
+    async function applyPreset() {
+      const val = document.getElementById('rulePreset').value;
+      if (!val) return;
+      const res = await fetch(`/api/v1/config/rules/${val}`);
+      const r = await res.json();
+      document.getElementById('xpathJson').value = JSON.stringify(r.xpath_mappings || {}, null, 2);
+      const firstMapped = (r.validators || []).find(v => v.field_mappings && Object.keys(v.field_mappings).length > 0);
+      if (firstMapped) {
+        document.getElementById('fieldJson').value = JSON.stringify(firstMapped.field_mappings, null, 2);
+        if (firstMapped.xml_root_element) document.getElementById('xmlRoot').value = firstMapped.xml_root_element;
+      }
+    }
+
+    async function runTranslate() {
+      let xpath_mappings, field_mappings;
+      try {
+        xpath_mappings = JSON.parse(document.getElementById('xpathJson').value);
+        field_mappings = JSON.parse(document.getElementById('fieldJson').value || '{}');
+      } catch (e) {
+        alert('Invalid JSON in mappings: ' + e);
+        return;
+      }
+
+      const res = await fetch('/api/v1/tools/translate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          xml_payload: document.getElementById('srcXml').value,
+          xpath_mappings,
+          field_mappings,
+          xml_root_element: document.getElementById('xmlRoot').value.trim() || null
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        document.getElementById('outJson').textContent = JSON.stringify(data, null, 2);
+        document.getElementById('outXml').textContent = '';
+        return;
+      }
+      document.getElementById('outJson').textContent = JSON.stringify({
+        normalized_json: data.normalized_json,
+        mapped_json: data.mapped_json
+      }, null, 2);
+      document.getElementById('outXml').textContent = data.translated_xml;
+    }
+
+    loadPresets();
+  </script>
+</body>
+</html>

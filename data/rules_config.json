@@ -1,0 +1,88 @@
+[
+  {
+    "regulation": "EMIR",
+    "product_type": "FRRFXS",
+    "xpath_mappings": {
+      "notional_currency": "string(//fpml:genericProduct/fpml:notional/fpml:currency)",
+      "asset_class": "string(//fpml:genericProduct/fpml:primaryAssetClass)",
+      "message_id": "string(//fpml:header/fpml:messageId)",
+      "reporting_party_lei": "string(//fpml:party[@id='party1']/fpml:partyId)",
+      "underlying_isin": "string(//fpml:underlyer/fpml:bond/fpml:instrumentId)",
+      "uti": "string(//fpml:partyTradeIdentifier/fpml:tradeId)",
+      "counterparty_lei": "string(//fpml:party[@id='party2']/fpml:partyId)",
+      "notional_amount": "number(//fpml:genericProduct/fpml:notional/fpml:amount)",
+      "trade_date": "string(//fpml:tradeHeader/fpml:tradeDate)",
+      "product_code": "string(//fpml:genericProduct/fpml:productType)"
+    },
+    "enrichments": [
+      {
+        "target_field": "jurisdiction",
+        "rule_type": "STATIC",
+        "value_or_source": "EU_ESMA_EMIR_REFIT"
+      },
+      {
+        "target_field": "product_family",
+        "rule_type": "STATIC",
+        "value_or_source": "BondForward"
+      },
+      {
+        "target_field": "uti_copy",
+        "rule_type": "COPY_FIELD",
+        "value_or_source": "uti"
+      }
+    ],
+    "validators": [
+      {
+        "name": "Droit_ADEPT_EMIR_Eligibility",
+        "url": "mock://droit-engine/api/v1/emir/evaluate",
+        "timeout_ms": 500,
+        "payload_format": "JSON",
+        "xml_root_element": null,
+        "field_mappings": {}
+      },
+      {
+        "name": "ESMA_UTI_LEI_Validator",
+        "url": "mock://compliance-engine/api/v1/validate-lei",
+        "timeout_ms": 300,
+        "payload_format": "XML",
+        "xml_root_element": "LeiValidationRequest",
+        "field_mappings": {
+          "trade.uti": "uti",
+          "parties.reportingLei": "reporting_party_lei",
+          "parties.counterpartyLei": "counterparty_lei"
+        }
+      }
+    ]
+  },
+  {
+    "regulation": "EMIR",
+    "product_type": "IRS",
+    "xpath_mappings": {
+      "trade_id": "string(//trade/tradeHeader/partyTradeIdentifier/tradeId)",
+      "currency": "string(//swap/swapStream/calculationPeriodAmount/calculation/notionalSchedule/notionalStepSchedule/currency)",
+      "notional": "string(//swap/swapStream/calculationPeriodAmount/calculation/notionalSchedule/notionalStepSchedule/initialValue)"
+    },
+    "enrichments": [
+      {
+        "target_field": "jurisdiction",
+        "rule_type": "STATIC",
+        "value_or_source": "EU_ESMA"
+      },
+      {
+        "target_field": "asset_class",
+        "rule_type": "STATIC",
+        "value_or_source": "InterestRate"
+      }
+    ],
+    "validators": [
+      {
+        "name": "Droit_ADEPT_Decision",
+        "url": "mock://droit-engine/api/v1/evaluate",
+        "timeout_ms": 500,
+        "payload_format": "JSON",
+        "xml_root_element": null,
+        "field_mappings": {}
+      }
+    ]
+  }
+]
